@@ -17,6 +17,14 @@
   .tabs div { flex: 1; text-align: center; padding: 10px; font-size: 14px; }
   .tabs .on { background: #e8f0fe; color: #3f51b5; }
   .card { margin: 10px; padding: 12px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); background: #fff; cursor: pointer; }
+  .card .row { margin: 2px 0; }
+  .card b[data-cy="picklist-id"] { color: #555; letter-spacing: 1px; font-size: 18px; }
+  .card .gray { color: #777; }
+  .card .hl { color: #3f51b5; }
+  .card .chip { display: inline-block; margin-left: 8px; padding: 4px 10px; border-radius: 14px; background: #3f51b5; color: #fff; font-size: 14px; }
+  .card .ready { color: #666; }
+  .card .kv .k { color: #777; font-size: 13px; margin-right: 4px; }
+  .card .arrow { float: right; font-size: 28px; color: #555; margin-top: 30px; }
   .card.dim { background: #eee; font-weight: bold; color: #555; cursor: default; }
   .empty { margin: 10px; padding: 24px; text-align: center; background: #fde2e2; border: 1px solid #f5a3a3; color: #9b1c1c; font-size: 20px; font-weight: bold; }
   .loading { margin: 24px; text-align: center; color: #555; }
@@ -40,17 +48,47 @@
   <div class="Toastify" id="toasts"></div>
 </div></div>
 <script>
-  var DEFAULTS = [
-    { id: 'F000000001', zone: 'Pickzone-Soap', qty: 6 },
-    { id: 'F000000002', zone: 'Pickzone-Toys', qty: 4 },
-    { id: 'F000000003', zone: 'Pickzone-Soap', qty: 3 }
-  ];
+  // Zones must exist in the Google Sheet (A = Soap, Toys, Books, Snacks) to get a target time.
+  var ZONES = ['Pickzone-Soap', 'Pickzone-Toys', 'Pickzone-Books', 'Pickzone-Snacks'];
   var tasks = [];
   var route = { page: 'inbox', id: null };
   var loading = false;
 
+  function randomInt(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+  function uniqueId() {
+    var id;
+    do {
+      id = 'F';
+      for (var i = 0; i < 9; i++) id += randomInt(0, 9);
+    } while (find(id));
+    return id;
+  }
+  // Dispatch-by times shown on the cards. 02:09 PM is the cut-off the app paints pink.
+  var CUTOFF_TIME = '02:09 PM';
+  var OTHER_TIMES = ['03:59 PM', '05:30 PM', '11:15 AM', '06:45 PM', '01:20 PM', '09:05 AM', '04:40 PM'];
+  var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function dispatchText(time) {
+    var d = new Date();
+    return MONTHS[d.getMonth()] + ' ' + d.getDate() + ' ' + time;
+  }
+  function addRandomTask(time) {
+    tasks.push({
+      id: uniqueId(), zone: ZONES[randomInt(0, ZONES.length - 1)], qty: randomInt(2, 12),
+      time: time || OTHER_TIMES[randomInt(0, OTHER_TIMES.length - 1)], done: 0, tote: false, loc: false
+    });
+  }
+  // Fresh random set (also runs on every page load).
   function resetData() {
-    tasks = DEFAULTS.map(function (d) { return { id: d.id, zone: d.zone, qty: d.qty, done: 0, tote: false, loc: false }; });
+    tasks = [];
+    var n = randomInt(3, 5);
+    var cutoffAt = randomInt(0, n - 1); // exactly one task has the 02:09 PM cut-off
+    for (var i = 0; i < n; i++) addRandomTask(i === cutoffAt ? CUTOFF_TIME : null);
+    goInbox();
+  }
+  // REFRESH keeps current tasks and adds new ones, like new assignments arriving.
+  function refreshInbox() {
+    var add = randomInt(1, 2);
+    for (var i = 0; i < add && tasks.length < 6; i++) addRandomTask();
     goInbox();
   }
   function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].id === id) return tasks[i]; return null; }
@@ -82,13 +120,20 @@
     } else {
       html += '<div class="tasks"><span>Tasks: </span><span><span>' + tasks.length + '</span></span></div>';
       tasks.forEach(function (t) {
-        html += '<div class="card" data-cy="picklist-card" onclick="openList(\'' + t.id + '\')">' +
-          '<b data-cy="picklist-id">' + t.id + '</b>' +
-          '<div class="info">READY_TO_PICK &nbsp; COB &nbsp; NORMAL &nbsp; (' + t.qty + ' units)</div></div>';
+        html += '<div class="card" data-testid="collapsible-card" onclick="openList(\'' + t.id + '\')">' +
+          '<div data-cy="picklist-card">' +
+          '<span class="arrow">&#8250;</span>' +
+          '<div class="row"><b data-cy="picklist-id">' + t.id + '</b></div>' +
+          '<div class="row"><span class="gray">Dispatch by</span> <span class="hl">' + dispatchText(t.time) + '</span></div>' +
+          '<div class="row"><span class="ready">READY_TO_PICK</span><span class="chip">COB</span><span class="chip">NORMAL</span><span class="chip">NDD</span></div>' +
+          '<div class="row kv"><span class="k">Source</span>store</div>' +
+          '<div class="row kv"><span class="k">Destination</span>container</div>' +
+          '</div></div>';
       });
     }
+    html += '<div style="text-align:center"><button class="btn gray" onclick="refreshInbox()">REFRESH (adds new tasks)</button></div>';
     html += '<div class="card dim">Hyperlocal Handover</div><div class="card dim">Hyperlocal Returns</div>';
-    html += '<div style="text-align:center"><button class="btn gray" onclick="resetData()">Reset test data (mock only)</button></div>';
+    html += '<div style="text-align:center"><button class="btn gray" onclick="resetData()">New random set (mock only)</button></div>';
     v.innerHTML = html;
   }
 
