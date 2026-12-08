@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flo-lite (MOCK for testing)</title>
+<style>
+  body { margin: 0; font-family: Roboto, Arial, sans-serif; background: #fff; color: #111; }
+  .app { max-width: 640px; margin: 0 auto; }
+  .mock-banner { background: #fde68a; text-align: center; font-size: 12px; padding: 3px; }
+  .hdr { background: #3f51b5; color: #fff; padding: 12px; display: flex; justify-content: space-between; font-weight: bold; }
+  #breadCrumb { background: #eee; padding: 8px 12px; font-size: 14px; }
+  #breadCrumb a { color: #3f51b5; text-decoration: none; }
+  #breadCrumb label { margin: 0 5px; color: #777; }
+  #breadCrumb > span:last-child span { font-weight: bold; }
+  .tabs { display: flex; margin: 10px; border: 1px solid #ddd; }
+  .tabs div { flex: 1; text-align: center; padding: 10px; font-size: 14px; }
+  .tabs .on { background: #e8f0fe; color: #3f51b5; }
+  .card { margin: 10px; padding: 12px; border-radius: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.25); background: #fff; cursor: pointer; }
+  .card.dim { background: #eee; font-weight: bold; color: #555; cursor: default; }
+  .empty { margin: 10px; padding: 24px; text-align: center; background: #fde2e2; border: 1px solid #f5a3a3; color: #9b1c1c; font-size: 20px; font-weight: bold; }
+  .loading { margin: 24px; text-align: center; color: #555; }
+  .tasks { margin: 10px; font-size: 16px; }
+  .ProgressBar-main { background: #f5e6a0; text-align: center; padding: 4px; font-weight: bold; color: #3f51b5; }
+  .contentBody { padding: 12px; text-align: center; }
+  .contentBody h2 { margin: 8px 0; }
+  .btn { display: inline-block; margin: 8px; padding: 12px 18px; border: 0; border-radius: 4px; background: #3f51b5; color: #fff; font-size: 16px; font-weight: bold; }
+  .btn.gray { background: #777; }
+  .info { color: #555; font-size: 14px; margin: 6px; }
+  .Toastify { position: fixed; left: 8px; bottom: 8px; z-index: 10; }
+  .Toastify div { background: #5b6785; color: #fff; padding: 12px 16px; border-radius: 4px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="root"><div id="flolite-root" class="app">
+  <div class="mock-banner">MOCK Flo-lite - dummy data for testing only</div>
+  <div class="hdr"><span>Flolite</span><span>ulub_bts</span><span>&#9679;</span></div>
+  <div id="breadCrumb"></div>
+  <div id="view"></div>
+  <div class="Toastify" id="toasts"></div>
+</div></div>
+<script>
+  var DEFAULTS = [
+    { id: 'F000000001', zone: 'Pickzone-Soap', qty: 6 },
+    { id: 'F000000002', zone: 'Pickzone-Toys', qty: 4 },
+    { id: 'F000000003', zone: 'Pickzone-Soap', qty: 3 }
+  ];
+  var tasks = [];
+  var route = { page: 'inbox', id: null };
+  var loading = false;
+
+  function resetData() {
+    tasks = DEFAULTS.map(function (d) { return { id: d.id, zone: d.zone, qty: d.qty, done: 0, tote: false, loc: false }; });
+    goInbox();
+  }
+  function find(id) { for (var i = 0; i < tasks.length; i++) if (tasks[i].id === id) return tasks[i]; return null; }
+  function stepOf(t) {
+    if (!t.tote) return 'ADD-TOTE';
+    if (t.done >= t.qty) return 'DROP-TOTE';
+    return t.loc ? 'SCAN-ITEM' : 'SCAN-LOCATION';
+  }
+
+  function crumb(id, step) {
+    var el = document.getElementById('breadCrumb');
+    if (!id) { el.innerHTML = '<span><span>INBOX</span><label>/</label></span>'; return; }
+    el.innerHTML =
+      '<span><a href="#" onclick="goInbox();return false">INBOX</a><label>/</label></span>' +
+      '<span><span>' + id + '</span><label>/</label></span>' +
+      '<span><span>' + step + '</span><label>/</label></span>';
+  }
+
+  function renderInbox() {
+    crumb(null);
+    var v = document.getElementById('view');
+    var html = '<div class="tabs"><div class="on">COB</div><div>NCOB</div></div>';
+    if (loading) {
+      v.innerHTML = html + '<div class="loading">Loading task list...</div>';
+      return;
+    }
+    if (tasks.length === 0) {
+      html += '<div class="empty">No Active tasks found!</div>';
+    } else {
+      html += '<div class="tasks"><span>Tasks: </span><span><span>' + tasks.length + '</span></span></div>';
+      tasks.forEach(function (t) {
+        html += '<div class="card" data-cy="picklist-card" onclick="openList(\'' + t.id + '\')">' +
+          '<b data-cy="picklist-id">' + t.id + '</b>' +
+          '<div class="info">READY_TO_PICK &nbsp; COB &nbsp; NORMAL &nbsp; (' + t.qty + ' units)</div></div>';
+      });
+    }
+    html += '<div class="card dim">Hyperlocal Handover</div><div class="card dim">Hyperlocal Returns</div>';
+    html += '<div style="text-align:center"><button class="btn gray" onclick="resetData()">Reset test data (mock only)</button></div>';
+    v.innerHTML = html;
+  }
+
+  function renderList() {
+    var t = find(route.id);
+    if (!t) { goInbox(); return; }
+    var step = stepOf(t);
+    crumb(t.id, step);
+    var html = '<div class="ProgressBar-main"><div class="ProgressBar-info-x">' + t.done + ' / ' + t.qty + '</div></div><div class="contentBody">';
+    if (step === 'ADD-TOTE') {
+      html += '<h2>' + t.zone + '</h2><div class="info">Remaining Totes: 1</div>' +
+        '<button class="btn" onclick="act(\'tote\')">Scan tote (simulate)</button>';
+    } else if (step === 'SCAN-LOCATION') {
+      html += '<div class="info">Go to location G0TEST-01A01</div>' +
+        '<button class="btn" onclick="act(\'loc\')">Scan location (simulate)</button>';
+    } else if (step === 'SCAN-ITEM') {
+      html += '<div class="info">G0TEST-01A01 &nbsp; 192-PBR-00001</div>' +
+        '<button class="btn" onclick="act(\'item\')">Scan item +1 (simulate)</button>' +
+        '<button class="btn gray" onclick="act(\'item-all\')">Scan all remaining</button>';
+    } else {
+      html += '<div class="info">dropzone TD-G0-P26-100-116</div>' +
+        '<button class="btn" onclick="act(\'drop\')">Scan drop tote (simulate)</button>';
+    }
+    html += '<div class="info">Use the INBOX link above to leave this task (hold).</div></div>';
+    document.getElementById('view').innerHTML = html;
+  }
+
+  function render() { if (route.page === 'inbox') renderInbox(); else renderList(); }
+
+  function goInbox() {
+    route = { page: 'inbox', id: null };
+    loading = true;
+    render();
+    setTimeout(function () { loading = false; if (route.page === 'inbox') render(); }, 600);
+  }
+  function openList(id) { route = { page: 'list', id: id }; render(); }
+
+  function toast(text) {
+    var d = document.createElement('div');
+    d.textContent = text;
+    document.getElementById('toasts').appendChild(d);
+    setTimeout(function () { d.remove(); }, 4000);
+  }
+
+  function act(kind) {
+    var t = find(route.id);
+    if (!t) return;
+    if (kind === 'tote') t.tote = true;
+    else if (kind === 'loc') t.loc = true;
+    else if (kind === 'item') t.done = Math.min(t.qty, t.done + 1);
+    else if (kind === 'item-all') t.done = t.qty;
+    else if (kind === 'drop') {
+      tasks = tasks.filter(function (x) { return x.id !== t.id; });
+      toast('Tasklist ' + t.id + ' is completed successfully!');
+      goInbox();
+      return;
+    }
+    render();
+  }
+
+  resetData();
+</script>
+</body>
+</html>
